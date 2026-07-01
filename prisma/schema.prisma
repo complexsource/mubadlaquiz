@@ -1,0 +1,251 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  ADMIN
+  VIEWER
+}
+
+enum CouponStatus {
+  AVAILABLE
+  ISSUED
+  COPIED
+}
+
+enum QuizSessionStep {
+  START
+  DETAILS
+  PRIVACY
+  QUIZ
+  SCORE
+  SURVEY
+  FINAL
+  COMPLETE
+}
+
+model AdminUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         AdminRole @default(VIEWER)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model QuizUser {
+  id             String            @id @default(cuid())
+  firstName      String
+  lastName       String
+  email          String
+  createdAt      DateTime          @default(now())
+  consents       PrivacyConsent[]
+  sessions       QuizSession[]
+  answers        UserQuizAnswer[]
+  results        QuizResult[]
+  surveyAnswers  SurveyAnswer[]
+  couponIssues   CouponIssue[]
+  analyticsEvents AnalyticsEvent[]
+
+  @@index([email])
+}
+
+model PrivacyConsent {
+  id         String      @id @default(cuid())
+  userId     String
+  sessionId  String      @unique
+  accepted   Boolean
+  acceptedAt DateTime
+  user       QuizUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session    QuizSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model QuizSession {
+  id              String            @id @default(cuid())
+  userId          String
+  startedAt       DateTime          @default(now())
+  completedAt     DateTime?
+  currentStep     QuizSessionStep   @default(DETAILS)
+  user            QuizUser          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consent         PrivacyConsent?
+  answers         UserQuizAnswer[]
+  result          QuizResult?
+  surveyAnswers   SurveyAnswer[]
+  couponIssue     CouponIssue?
+  analyticsEvents AnalyticsEvent[]
+
+  @@index([userId])
+  @@index([currentStep])
+  @@index([startedAt])
+}
+
+model QuizQuestion {
+  id          String           @id @default(cuid())
+  prompt      String
+  helperText  String?
+  order       Int
+  scoreWeight Int              @default(1)
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  options     AnswerOption[]
+  answers     UserQuizAnswer[]
+
+  @@index([order])
+}
+
+model AnswerOption {
+  id         String           @id @default(cuid())
+  questionId String
+  label      String
+  value      String
+  order      Int
+  isCorrect  Boolean          @default(false)
+  question   QuizQuestion     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answers    UserQuizAnswer[]
+
+  @@index([questionId])
+  @@index([order])
+}
+
+model UserQuizAnswer {
+  id             String       @id @default(cuid())
+  sessionId      String
+  userId         String
+  questionId     String
+  optionId       String
+  selectedAnswer String
+  isCorrect      Boolean
+  answeredAt     DateTime     @default(now())
+  session        QuizSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user           QuizUser     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question       QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  option         AnswerOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionId])
+  @@index([userId])
+  @@index([isCorrect])
+}
+
+model QuizResult {
+  id             String      @id @default(cuid())
+  sessionId      String      @unique
+  userId         String
+  totalQuestions Int
+  correctAnswers Int
+  scorePercent   Int
+  tierLabel      String
+  tierDescription String
+  createdAt      DateTime    @default(now())
+  session        QuizSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user           QuizUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([scorePercent])
+  @@index([createdAt])
+}
+
+model SurveyQuestion {
+  id          String         @id @default(cuid())
+  prompt      String
+  type        String         @default("single")
+  options     Json?
+  order       Int
+  isActive    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  answers     SurveyAnswer[]
+
+  @@index([order])
+}
+
+model SurveyAnswer {
+  id         String         @id @default(cuid())
+  sessionId  String
+  userId     String
+  questionId String
+  value      String
+  createdAt  DateTime       @default(now())
+  session    QuizSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user       QuizUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question   SurveyQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionId])
+  @@index([questionId])
+}
+
+model CouponCode {
+  id             String        @id @default(cuid())
+  code           String        @unique
+  status         CouponStatus  @default(AVAILABLE)
+  batchLabel     String?
+  issuedToUserId String?
+  issuedAt       DateTime?
+  copiedAt       DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  issue          CouponIssue?
+
+  @@index([status])
+  @@index([batchLabel])
+}
+
+model CouponIssue {
+  id         String      @id @default(cuid())
+  couponId   String      @unique
+  sessionId  String      @unique
+  userId     String
+  issuedAt   DateTime    @default(now())
+  copiedAt   DateTime?
+  coupon     CouponCode  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  session    QuizSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user       QuizUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AnalyticsEvent {
+  id        String           @id @default(cuid())
+  userId    String?
+  sessionId String?
+  type      String
+  step      QuizSessionStep?
+  metadata  Json?
+  createdAt DateTime         @default(now())
+  user      QuizUser?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  session   QuizSession?     @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([type])
+  @@index([step])
+  @@index([createdAt])
+}
+
+model SiteContent {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  title        String
+  body         String
+  ctaPrimary   String?
+  ctaSecondary String?
+  metadata     Json?
+  updatedAt    DateTime @updatedAt
+}
+
+model ScoreParameter {
+  id          String   @id @default(cuid())
+  minScore    Int
+  maxScore    Int
+  title       String
+  description String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([minScore, maxScore])
+}
